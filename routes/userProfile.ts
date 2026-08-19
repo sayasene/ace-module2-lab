@@ -7,6 +7,7 @@ import { type Request, type Response, type NextFunction } from 'express'
 import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
 import fs from 'node:fs/promises'
+import vm from 'node:vm'
 
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
@@ -58,12 +59,60 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+
+        const dangerousPatterns = [
+          /require/i,
+          /process/i,
+          /global/i,
+          /module/i,
+          /constructor/i,
+          /prototype/i,
+          /__proto__/i,
+          /child_process/i,
+          /fs/i,
+          /import/i,
+          /with/i,
+          /eval/i,
+          /Function/i,
+          /exec/i,
+          /spawn/i,
+          /os/i,
+          /path/i,
+          /mainModule/i,
+          /defineProperty/i,
+          /getOwnProperty/i,
+          /reflect/i,
+          /window/i,
+          /document/i,
+          /setTimeout/i,
+          /setInterval/i,
+          /setImmediate/i
+        ]
+
+        let isSafe = true
+        for (const pattern of dangerousPatterns) {
+          if (pattern.test(code)) {
+            isSafe = false
+            break
+          }
+        }
+
+        const allowedCharsRegex = /^[a-zA-Z0-9\s'"`()<>+\-*/=!?:;,]*$/
+        if (!allowedCharsRegex.test(code)) {
+          isSafe = false
+        }
+
+        if (!isSafe) {
+          throw new Error('Unsafe code execution blocked')
+        }
+
+        const evaluated = vm.runInNewContext(code, {}, { timeout: 100 })
+        username = typeof evaluated === 'string' ? evaluated : String(evaluated)
       } catch (err) {
-        username = '\\' + username
+        username = '\\\\' + username
       }
     } else {
-      username = '\\' + username
+      username = '\\\\' + username
     }
 
     const themeKey = config.get<string>('application.theme') as keyof typeof themes
